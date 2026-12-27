@@ -1,0 +1,230 @@
+import type { ReactNode } from 'react';
+
+import { CONTENT_OPTIONS } from '../data/filterOptions';
+import type {
+  AdvancedFilterState,
+  ContentType,
+  Language,
+  MetadataProviderSummary,
+  SearchMode,
+} from '../types';
+import { normalizeLanguageSelection } from '../utils/languageFilters';
+import { DropdownList } from './DropdownList';
+import { LanguageMultiSelect } from './LanguageMultiSelect';
+
+const FORMAT_TYPES = [
+  'pdf',
+  'epub',
+  'mobi',
+  'azw3',
+  'fb2',
+  'djvu',
+  'cbz',
+  'cbr',
+  'zip',
+  'rar',
+] as const;
+
+interface AdvancedFiltersProps {
+  visible: boolean;
+  bookLanguages: Language[];
+  defaultLanguage: string[];
+  filters: AdvancedFilterState;
+  onFiltersChange: (updates: Partial<AdvancedFilterState>) => void;
+  formClassName?: string;
+  renderWrapper?: (form: ReactNode) => ReactNode;
+  searchMode: SearchMode;
+  onSearchModeChange: (mode: SearchMode) => void;
+  metadataProviders?: MetadataProviderSummary[];
+  activeMetadataProvider?: string | null;
+  onMetadataProviderChange?: (provider: string) => void;
+  contentType?: ContentType;
+  combinedMode?: boolean;
+  isAdmin?: boolean;
+  onClose?: () => void;
+}
+
+const SEARCH_MODE_OPTIONS = [
+  {
+    value: 'direct',
+    label: '直连搜源模式',
+    description: '直接检索下载源并下载，适合按文件名精确查找。',
+  },
+  {
+    value: 'universal',
+    label: '全网智能搜索（推荐）',
+    description: '中英文及多语言自动聚合检索，一键匹配最快可用源。',
+  },
+];
+
+const EMPTY_PROVIDERS: MetadataProviderSummary[] = [];
+
+export const AdvancedFilters = ({
+  visible,
+  bookLanguages,
+  defaultLanguage,
+  filters,
+  onFiltersChange,
+  formClassName,
+  renderWrapper,
+  searchMode,
+  onSearchModeChange,
+  metadataProviders = EMPTY_PROVIDERS,
+  activeMetadataProvider,
+  onMetadataProviderChange,
+  contentType = 'ebook',
+  combinedMode = false,
+  isAdmin = false,
+  onClose,
+}: AdvancedFiltersProps) => {
+  const { lang, content, formats } = filters;
+
+  const handleLangChange = (next: string[]) => {
+    const normalized = normalizeLanguageSelection(next);
+    onFiltersChange({ lang: normalized });
+  };
+
+  const handleContentChange = (next: string[] | string) => {
+    const value = Array.isArray(next) ? (next[0] ?? '') : next;
+    onFiltersChange({ content: value });
+  };
+
+  const handleFormatsChange = (next: string[] | string) => {
+    let nextFormats: string[] = [];
+    if (Array.isArray(next)) {
+      nextFormats = next;
+    } else if (next) {
+      nextFormats = [next];
+    }
+    onFiltersChange({ formats: nextFormats });
+  };
+
+  const formatOptions = FORMAT_TYPES.map((format) => ({
+    value: format,
+    label: format.toUpperCase(),
+  }));
+
+  const providerOptions = metadataProviders.map((provider) => {
+    const details: string[] = [];
+    if (!provider.enabled) details.push('Disabled in Settings');
+    if (provider.enabled && !provider.available) details.push('Not configured');
+    if (provider.requires_auth) details.push('API key required');
+
+    return {
+      value: provider.name,
+      label: provider.display_name,
+      description: details.length > 0 ? details.join(' • ') : undefined,
+      disabled: !provider.enabled || !provider.available,
+    };
+  });
+
+  let metadataProviderLabel = '电子书书目源';
+  if (combinedMode) {
+    metadataProviderLabel = '综合书目源';
+  } else if (contentType === 'audiobook') {
+    metadataProviderLabel = '有声书书目源';
+  }
+
+  if (!visible) return null;
+
+  const wrapperClassName = formClassName ? 'px-2' : 'px-2 lg:ml-16 lg:w-[calc(50vw+4rem)]';
+
+  const settingsForm = (
+    <div className={wrapperClassName} role="presentation" onMouseDown={(e) => e.stopPropagation()}>
+      {onClose && (
+        <div className="mb-1 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="hover-action rounded-full p-1 transition-colors"
+            aria-label="Close filters"
+            title="Close filters"
+          >
+            <svg
+              className="h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth="2"
+              stroke="currentColor"
+              style={{ color: 'var(--text-muted)' }}
+              aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
+      {isAdmin && (
+        <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <DropdownList
+            label="搜索模式"
+            options={SEARCH_MODE_OPTIONS}
+            value={searchMode}
+            onChange={(value) => {
+              const next = Array.isArray(value) ? (value[0] ?? 'direct') : value;
+              onSearchModeChange(next === 'universal' ? 'universal' : 'direct');
+            }}
+            placeholder="选择搜索模式"
+            widthClassName="w-full"
+          />
+
+          {searchMode === 'universal' && (
+            <DropdownList
+              label={metadataProviderLabel}
+              options={providerOptions}
+              value={activeMetadataProvider ?? ''}
+              onChange={(value) => {
+                const next = Array.isArray(value) ? (value[0] ?? '') : value;
+                onMetadataProviderChange?.(next);
+              }}
+              placeholder="选择书目源"
+              widthClassName="w-full"
+            />
+          )}
+        </div>
+      )}
+
+      {searchMode === 'direct' && (
+        <div className="space-y-4">
+          <form
+            id="search-filters"
+            className={formClassName ?? 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3'}
+          >
+            <LanguageMultiSelect
+              options={bookLanguages}
+              value={lang}
+              onChange={handleLangChange}
+              defaultLanguageCodes={defaultLanguage}
+              label="语言（默认不限）"
+            />
+            <DropdownList
+              label="内容类型"
+              options={CONTENT_OPTIONS}
+              value={content}
+              onChange={handleContentChange}
+              placeholder="全部"
+            />
+            <DropdownList
+              label="文件格式"
+              placeholder="不限"
+              options={formatOptions}
+              value={formats}
+              onChange={handleFormatsChange}
+              multiple
+              showCheckboxes
+              keepOpenOnSelect
+            />
+          </form>
+        </div>
+      )}
+    </div>
+  );
+
+  return renderWrapper ? (
+    renderWrapper(settingsForm)
+  ) : (
+    <div className="mb-4 w-full border-b pt-6 pb-4" style={{ borderColor: 'var(--border-muted)' }}>
+      <div className="w-full px-4 sm:px-6 lg:px-8">{settingsForm}</div>
+    </div>
+  );
+};

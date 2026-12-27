@@ -1,0 +1,122 @@
+name: Build & Release Windows Shelfmark.exe (OTA)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.1, without leading v)"
+        required: true
+        type: string
+      release_notes:
+        description: "Optional Chinese release notes"
+        required: false
+        default: "日常优化与问题修复"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version & tag
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $ver = "${{ inputs.version }}".Trim().TrimStart("v", "V")
+            $tag = "v$ver"
+            $notes = "${{ inputs.release_notes }}"
+          } else {
+            $tag = "${{ github.ref_name }}"
+            $ver = $tag.TrimStart("v", "V")
+            $notes = ""
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "Release version: $ver (tag: $tag)"
+
+          # Sync APP_VERSION in shelfmark/core/ota.py with the release tag
+          $otaFile = "shelfmark/core/ota.py"
+          $content = Get-Content -Path $otaFile -Raw -Encoding UTF8
+          $updated = [regex]::Replace($content, 'APP_VERSION\s*=\s*"[^"]+"', "APP_VERSION = `"$ver`"", 1)
+          Set-Content -Path $otaFile -Value $updated -Encoding UTF8 -NoNewline
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Build frontend SPA
+        shell: pwsh
+        run: |
+          Set-Location src/frontend
+          npm ci
+          npm run build
+          Set-Location ../..
+          Remove-Item -Recurse -Force frontend-dist -ErrorAction SilentlyContinue
+          Copy-Item -Recurse -Force src/frontend/dist frontend-dist
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Build embedded arvidn/libtorrent worker (lt_worker.exe)
+        shell: pwsh
+        run: |
+          Set-Location tools/libtorrent
+          uv run --no-project --python 3.12 --with libtorrent --with pyinstaller `
+            pyinstaller --onefile --clean --noconfirm --console `
+            --name lt_worker --distpath . --workpath build --specpath build lt_worker.py
+          Remove-Item -Recurse -Force build -ErrorAction SilentlyContinue
+          Get-Item lt_worker.exe | Select-Object Name, Length
+
+      - name: Install Python 3.14 runtime & build single-file Shelfmark.exe
+        shell: pwsh
+        run: |
+          uv venv --python 3.14 .venv
+          uv pip install --python .venv/Scripts/python.exe `
+            flask flask-cors flask-socketio python-socketio simple-websocket `
+            "requests[socks]" defusedxml beautifulsoup4 tqdm dnspython psutil `
+            emoji rarfile "qbittorrent-api>=2026.11.0" transmission-rpc `
+            "authlib>=1.9.12,<1.10" "joserfc>=1.8.0" "apprise>=2.4.0" `
+            "httpx[http2,socks]>=0.29.0" "publicsuffixlist>=1.1.2.20261220" `
+            certifi pyinstaller
+          .venv/Scripts/pyinstaller.exe --clean --noconfirm Shelfmark.spec
+          Get-Item dist/Shelfmark.exe | Select-Object Name, Length
+
+      - name: Generate SHA256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Path dist/Shelfmark.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Shelfmark.exe" | Set-Content -Path dist/Shelfmark.exe.sha256 -Encoding ASCII -NoNewline
+          Get-Content dist/Shelfmark.exe.sha256
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shelfmark-Windows-${{ steps.meta.outputs.tag }}
+          path: |
+            dist/Shelfmark.exe
+            dist/Shelfmark.exe.sha256
+
+      - name: Publish GitHub Release (OTA Target)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Shelfmark ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            dist/Shelfmark.exe
+            dist/Shelfmark.exe.sha256
