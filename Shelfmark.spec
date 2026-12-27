@@ -66,6 +66,8 @@ datas = [
     (str(ROOT / "frontend-dist"), "frontend-dist"),
     (str(ROOT / "data" / "book-languages.json"), "data"),
     (str(ROOT / "tools" / "libtorrent" / "lt_worker.exe"), "tools/libtorrent"),
+    (str(ROOT / "LICENSE"), "."),
+    (str(ROOT / "LICENSE-UPSTREAM"), "."),
 ]
 for pkg in ("certifi", "publicsuffixlist", "emoji"):
     try:

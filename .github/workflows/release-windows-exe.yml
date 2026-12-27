@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve release version & tag
         id: meta
@@ -95,12 +97,43 @@ jobs:
           .venv/Scripts/pyinstaller.exe --clean --noconfirm Shelfmark.spec
           Get-Item dist/Shelfmark.exe | Select-Object Name, Length
 
-      - name: Generate SHA256 checksum
+      - name: Package checksum, license files, and full source archive
         shell: pwsh
         run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
           $hash = (Get-FileHash -Path dist/Shelfmark.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Shelfmark.exe" | Set-Content -Path dist/Shelfmark.exe.sha256 -Encoding ASCII -NoNewline
-          Get-Content dist/Shelfmark.exe.sha256
+          Copy-Item -Force LICENSE dist/LICENSE
+          Copy-Item -Force LICENSE-UPSTREAM dist/LICENSE-UPSTREAM
+          git archive --format=zip --prefix="shelfmark-cn-$tag/" -o "dist/Shelfmark-CN-$tag-src.zip" HEAD
+          Get-ChildItem dist | Select-Object Name, Length
+
+      - name: Generate Release Notes
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $sha = (Get-Content -Path dist/Shelfmark.exe.sha256 -Raw).Trim()
+          $lines = @(
+            "## Shelfmark 中文桌面版 $tag",
+            '',
+            '### 本次发布内容',
+            '- **全界面中文化 & 极简基础设置**：支持 PDF / 电子书保存路径原生文件夹选择、深浅主题、并发数、命名方式与代理配置。',
+            '- **中英文及多语言免设置直搜**：自动混合检索 Open Library 与 LibGen 书库，无需手动切换语言。',
+            '- **内置 `arvidn/libtorrent` 磁力高速引擎**：支持 SOCKS5 / HTTP 代理加速、慢源自动切换、以及独立磁力复制与一键调用系统磁力软件。',
+            '- **点击 `+` 免弹窗直达下载管理**：实时展示速度、已下大小与剩余时间。',
+            '- **内置 GitHub OTA 自动升级**：支持启动自动检测、进度下载、SHA256 校验与原子替换自动重启。',
+            '',
+            '### 附件说明',
+            '- `Shelfmark.exe`：Windows 10/11 单文件桌面版（双击即用，无需 Python / Node.js 环境）',
+            "- ``Shelfmark.exe.sha256``：安装包 SHA256 校验值（``$sha``）",
+            "- ``Shelfmark-CN-$tag-src.zip``：完整全套开源源码压缩包（含 ``LICENSE`` 与 ``LICENSE-UPSTREAM``）",
+            '- `LICENSE` / `LICENSE-UPSTREAM`：完整许可协议文件（MIT + NO CLAUDE License MITNC-1.0 及上游 MIT 声明）',
+            '',
+            '### 开源协议 / License',
+            '本项目全套代码及发行包采用 **MIT + NO CLAUDE License (`MITNC-1.0`)**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`），对除 Anthropic, PBC 及其关联产品/系统以外的所有人完全免费开源；上游 [calibrain/shelfmark](https://github.com/calibrain/shelfmark) 原始代码保留 MIT 许可声明（见 `LICENSE-UPSTREAM`）。'
+          )
+          Set-Content -Path dist/RELEASE_NOTES.md -Value ($lines -join "`n") -Encoding UTF8
+          Get-Content dist/RELEASE_NOTES.md
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -109,14 +142,20 @@ jobs:
           path: |
             dist/Shelfmark.exe
             dist/Shelfmark.exe.sha256
+            dist/Shelfmark-CN-${{ steps.meta.outputs.tag }}-src.zip
+            dist/LICENSE
+            dist/LICENSE-UPSTREAM
 
       - name: Publish GitHub Release (OTA Target)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Shelfmark ${{ steps.meta.outputs.tag }}"
-          generate_release_notes: true
+          name: "Shelfmark-CN ${{ steps.meta.outputs.tag }}"
+          body_path: dist/RELEASE_NOTES.md
           make_latest: true
           files: |
             dist/Shelfmark.exe
             dist/Shelfmark.exe.sha256
+            dist/Shelfmark-CN-${{ steps.meta.outputs.tag }}-src.zip
+            dist/LICENSE
+            dist/LICENSE-UPSTREAM

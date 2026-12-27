@@ -1,7 +1,9 @@
 [project]
 name = "shelfmark"
-version = "0.1.0"
-description = "Shelfmark - Book Downloader"
+version = "1.0.0"
+description = "Shelfmark-CN - Chinese Desktop Book Search & Downloader with GitHub OTA"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE", "LICENSE-UPSTREAM"]
 requires-python = ">=3.14"
 dependencies = [
     "flask",
